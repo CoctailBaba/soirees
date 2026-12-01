@@ -42,10 +42,10 @@ Sur ton téléphone : ouvre-le puis « Ajouter à l'écran d'accueil » : il s'o
 | `https://linktr.ee/une-asso` | surveille cette page (réponse en ≤ 10 min) |
 | un lien HelloAsso vu en story | l'ajoute à l'agenda **et** surveille toute la page HelloAsso de l'asso |
 | un lien Billetweb vu en story | l'ajoute à l'agenda |
-
-Le bot ne sert qu'à **ajouter** des choses. Les notifications de nouvelles soirées arrivent sans que tu fasses rien.
 | `/liste` · `/suppr 2` | pages surveillées · arrêter d'en surveiller une |
 | `/agenda` · `/date 3 14/12 21h` · `/retirer 3` | prochaines soirées · corriger une date · enlever une soirée |
+
+Le bot ne sert qu'à **ajouter** des choses. Les notifications de nouvelles soirées arrivent sans que tu fasses rien.
 
 Astuce : dans une story, appui long sur le lien → « Copier », puis colle-le au bot.
 
