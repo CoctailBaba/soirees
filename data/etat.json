@@ -22,11 +22,12 @@
       "nom": "AS UTT",
       "url": "https://www.helloasso.com/associations/association-sportive-de-l-universite-de-technologie-de-troyes",
       "ajoutee_le": "2026-12-01T17:07:00Z",
-      "echecs": 1
+      "echecs": 2
     }
   ],
   "liens_vus": {
     "surfutt.taplink.ws": [
+      "helloasso.com/associations/association-sportive-de-l-universite-de-technologie-de-troyes/evenements/barge-surfutt-1",
       "ogp.me/ns",
       "surfutt.taplink.ws"
     ],
@@ -432,6 +433,19 @@
       "w3.org/2000/svg"
     ]
   },
-  "evenements": [],
+  "evenements": [
+    {
+      "url": "https://www.helloasso.com/associations/association-sportive-de-l-universite-de-technologie-de-troyes/evenements/barge-surfutt-1",
+      "titre": "Barge surfutt",
+      "bouton": "Barge surfutt",
+      "date": null,
+      "fin": null,
+      "lieu": null,
+      "image": null,
+      "asso": "SurfUTT",
+      "detection": "billetterie",
+      "detecte_le": "2026-12-01T18:41:07Z"
+    }
+  ],
   "telegram_offset": 148968809
 }
