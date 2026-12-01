@@ -60,4 +60,5 @@ python main.py --sans-telegram   # un passage, les messages s'affichent dans le 
 - Une soirée dont ni le titre ni la description ne contient un des mots-clés passera à travers : envoie son lien au bot, et ajoute le mot manquant dans `RE_SOIREE` (`veille/liens.py`).
 - Un lien publié **uniquement** en story, sans jamais apparaître sur une page, n'est pas détectable : renvoie-le au bot.
 - Si une billetterie ne publie pas sa date de façon lisible, la soirée arrive en « date à confirmer » → `/date`.
+- **HelloAsso bloque les robots** (protection Cloudflare, erreur 403) : une page d'asso HelloAsso ne peut pas être surveillée directement. Un lien HelloAsso trouvé sur un Linktree/Taplink est quand même détecté grâce au texte du bouton ou à l'adresse (`…/evenements/barge-…`), mais sans date : utilise `/date`. Solution durable : l'API officielle HelloAsso v5.
 - Taplink construit sa page en JavaScript : l'extraction est prévue pour, mais à vérifier sur la vraie page au premier passage.

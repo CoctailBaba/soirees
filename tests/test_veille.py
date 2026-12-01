@@ -205,3 +205,63 @@ def test_seules_les_soirees_sont_gardees():
     coeur.veille(etat, bot, telecharger=lambda u: pages["p"], lire_page=lire)
     assert [ev["titre"] for ev in etat["evenements"]] == ["Barge du Ski'UTT"]
     assert len(bot.envoyes) == 2 and "Barge du Ski" in bot.envoyes[1]
+
+
+# ------------------------------------------------------------------ pages illisibles (HelloAsso derrière Cloudflare)
+BARGE = AS + "/evenements/barge-surfutt-1"
+PAGE_TAPLINK_REELLE = ('<html><body><script>\n\twindow.account = {"nickname":"surfutt"};\n\twindow.data = {"page_id":1,"fields":['
+                       '{"section":null,"items":[{"options":{"title":"Barge surfutt","value":"' + BARGE.replace("/", "\\/") +
+                       '"},"block_type_name":"link"}]}]};\n</script></body></html>')
+
+
+def page_illisible(url):
+    return {"titre": None, "date": None, "fin": None, "lieu": None, "image": None, "description": None, "illisible": True}
+
+
+def test_extraction_taplink_texte_du_bouton():
+    assert L.extraire_liens(PAGE_TAPLINK_REELLE)[BARGE] == "Barge surfutt"
+
+
+def test_soiree_reconnue_dans_l_adresse_du_lien():
+    assert L.est_soiree(L.mots_de_l_url(BARGE))
+    assert not L.est_soiree(L.mots_de_l_url(AS + "/evenements/sortie-montagne"))
+    etat = E.charger(Path("/nonexistent"))
+    ajoute, ev = coeur.ajouter_evenement(etat, BARGE, "SurfUTT", lire_page=page_illisible, soirees_seulement=True)
+    assert ajoute and ev["titre"] == "Barge surfutt 1"
+
+
+def test_barge_surfutt_detectee_meme_si_helloasso_bloque():
+    etat = E.charger(Path("/nonexistent"))
+    coeur.ajouter_source(etat, "https://surfutt.taplink.ws", "SurfUTT")
+    bot = FauxBot()
+    coeur.veille(etat, bot, telecharger=lambda u: PAGE_TAPLINK_REELLE, lire_page=page_illisible)
+    assert len(etat["evenements"]) == 1 and etat["evenements"][0]["titre"] == "Barge surfutt"
+    assert "Soirées déjà en vente" in bot.envoyes[0] and "Barge surfutt" in bot.envoyes[0]
+
+
+def test_lien_illisible_sans_mot_cle_est_reessaye():
+    etat = E.charger(Path("/nonexistent"))
+    coeur.ajouter_source(etat, "https://linktr.ee/x", "X")
+    lien = "https://billetweb.fr/evenement-mystere"
+    telecharger = lambda u: page_linktree([("Billets", lien)])
+    bot = FauxBot()
+    coeur.veille(etat, bot, telecharger=telecharger, lire_page=page_illisible)
+    assert etat["evenements"] == [] and L.cle(lien) not in etat["liens_vus"]["linktr.ee/x"]
+    # la page redevient lisible : c'est une soirée -> notification
+    coeur.veille(etat, bot, telecharger=telecharger,
+                 lire_page=lambda u: analyser_page_evenement("<title>Soirée mystère</title>"))
+    assert len(etat["evenements"]) == 1 and "Nouvelle soirée" in bot.envoyes[-1]
+    assert L.cle(lien) in etat["liens_vus"]["linktr.ee/x"]
+
+
+def test_alerte_403_explique_le_blocage():
+    import urllib.error
+    etat = E.charger(Path("/nonexistent"))
+    coeur.ajouter_source(etat, AS, "AS UTT")
+    bot = FauxBot()
+
+    def bloque(url):
+        raise urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+    for _ in range(3):
+        coeur.veille(etat, bot, telecharger=bloque)
+    assert len(bot.envoyes) == 1 and "bloque les robots" in bot.envoyes[0]

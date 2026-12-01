@@ -47,6 +47,14 @@ def nom_depuis_url(url: str) -> str:
     return h
 
 
+def titre_depuis_url(url: str) -> str:
+    """Titre de secours : '.../evenements/barge-surfutt-1' -> 'Barge surfutt 1'."""
+    morceaux = [m for m in urlsplit(url).path.split("/") if m]
+    if not morceaux:
+        return nom_depuis_url(url)
+    return " ".join(re.split(r"[-_]+", morceaux[-1])).strip().capitalize() or nom_depuis_url(url)
+
+
 def url_orga_helloasso(url: str) -> str | None:
     """https://www.helloasso.com/associations/bde-x/evenements/soiree -> page de l'asso bde-x."""
     m = re.search(r"helloasso\.com/associations/([^/?#]+)", url)
@@ -73,19 +81,26 @@ def trouver_evenement(etat: dict, url: str) -> dict | None:
 
 def ajouter_evenement(etat: dict, url: str, asso: str, texte_bouton: str = "",
                       detection: str = "billetterie", lire_page=details_evenement,
-                      soirees_seulement: bool = False) -> tuple[bool, dict | None]:
+                      soirees_seulement: bool = False) -> tuple[bool | None, dict | None]:
     """Ajoute l'événement à l'agenda. Avec soirees_seulement=True, il n'est gardé que si
-    le bouton, le titre, la description ou le lieu parle de soirée / Barge / Moulin / Cave."""
+    le bouton, l'adresse du lien, le titre, la description ou le lieu parle de soirée / Barge / Moulin / Cave.
+
+    Retourne (True, ev) si ajouté, (False, ev_existant ou None) si déjà là ou pas une soirée,
+    et (None, None) si on ne peut pas trancher (page illisible et aucun mot-clé) : à réessayer plus tard."""
     existant = trouver_evenement(etat, url)
     if existant:
         return False, existant
     info = lire_page(url)
-    if soirees_seulement and not L.est_soiree(texte_bouton, info.get("titre"), info.get("description"), info.get("lieu")):
+    if soirees_seulement and not L.est_soiree(texte_bouton, L.mots_de_l_url(url), info.get("titre"),
+                                              info.get("description"), info.get("lieu")):
+        if info.get("illisible"):
+            print(f"  · page illisible, on réessaiera au prochain passage : {url}")
+            return None, None
         print(f"  · ignoré (pas une soirée) : {info.get('titre') or url}")
         return False, None
     ev = {
         "url": L.nettoyer(url),
-        "titre": info.get("titre") or texte_bouton or nom_depuis_url(url),
+        "titre": info.get("titre") or texte_bouton or titre_depuis_url(url),
         "bouton": texte_bouton,
         "date": info.get("date"),
         "fin": info.get("fin"),
@@ -127,9 +142,14 @@ def verifier_source(etat: dict, source: dict, bot, telecharger=None, lire_page=d
         source["echecs"] = source.get("echecs", 0) + 1
         print(f"  ! échec n°{source['echecs']} : {err}")
         if source["echecs"] == ECHECS_AVANT_ALERTE:
+            if getattr(err, "code", None) == 403:
+                conseil = ("Le site bloque les robots (erreur 403) : je ne pourrai pas le lire. "
+                           "Envoie-moi directement les liens de billetterie que tu vois en story, "
+                           "ou /suppr pour arrêter de surveiller cette page.")
+            else:
+                conseil = "Le lien a peut-être changé : renvoie-moi le nouveau."
             bot.envoyer(f"⚠️ Je n'arrive plus à lire la page de <b>{e(source['nom'])}</b> "
-                        f"({ECHECS_AVANT_ALERTE} essais ratés).\n{e(source['url'])}\n"
-                        "Le lien a peut-être changé : renvoie-moi le nouveau.")
+                        f"({ECHECS_AVANT_ALERTE} essais ratés).\n{e(source['url'])}\n{conseil}")
         return
     source["echecs"] = 0
 
@@ -137,6 +157,7 @@ def verifier_source(etat: dict, source: dict, bot, telecharger=None, lire_page=d
     premiere_fois = k_source not in etat["liens_vus"]
     vus = set(etat["liens_vus"].get(k_source, []))
     nouveaux = []
+    a_reessayer = set()
 
     for url, texte in trouves.items():
         if L.cle(url) in vus:
@@ -145,6 +166,8 @@ def verifier_source(etat: dict, source: dict, bot, telecharger=None, lire_page=d
         if detection:
             ajoute, ev = ajouter_evenement(etat, url, source["nom"], texte, detection, lire_page,
                                            soirees_seulement=True)
+            if ajoute is None:
+                a_reessayer.add(L.cle(url))
             if ajoute:
                 nouveaux.append(ev)
                 # Lien HelloAsso vers un événement : on surveille aussi toute la page de l'asso
@@ -153,7 +176,8 @@ def verifier_source(etat: dict, source: dict, bot, telecharger=None, lire_page=d
                     ajouter_source(etat, orga, f"{source['nom']} (HelloAsso)")
 
     # on garde aussi les anciens liens : un lien retiré puis remis ne re-déclenche pas d'alerte
-    etat["liens_vus"][k_source] = sorted(vus | {L.cle(u) for u in trouves})
+    # sauf ceux dont la page était illisible : on retentera au prochain passage
+    etat["liens_vus"][k_source] = sorted((vus | {L.cle(u) for u in trouves}) - a_reessayer)
 
     if premiere_fois:
         resume = f"✅ <b>{e(source['nom'])}</b> est maintenant surveillé ({len(trouves)} liens lus)."

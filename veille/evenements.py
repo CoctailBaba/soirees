@@ -102,4 +102,5 @@ def details_evenement(url: str) -> dict:
         return analyser_page_evenement(telecharger(url))
     except Exception as e:  # la billetterie est injoignable : on garde quand même le lien
         print(f"  ! impossible de lire {url} : {e}")
-        return {"titre": None, "date": None, "fin": None, "lieu": None, "image": None, "description": None}
+        return {"titre": None, "date": None, "fin": None, "lieu": None, "image": None, "description": None,
+                "illisible": True}

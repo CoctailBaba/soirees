@@ -78,9 +78,9 @@ class _Ancres(HTMLParser):
 
 def _paires_json(obj, sortie: list):
     """Parcourt un JSON et récupère tous les objets qui ont une 'url' et un 'title'
-    (c'est comme ça que Linktree stocke ses boutons)."""
+    (Linktree : {"title", "url"} ; Taplink : {"title", "value"})."""
     if isinstance(obj, dict):
-        url = obj.get("url") or obj.get("href") or obj.get("link")
+        url = obj.get("url") or obj.get("href") or obj.get("link") or obj.get("value")
         titre = obj.get("title") or obj.get("name") or obj.get("text")
         if isinstance(url, str) and url.startswith("http") and isinstance(titre, str):
             sortie.append((url, titre))
@@ -93,6 +93,8 @@ def _paires_json(obj, sortie: list):
 
 FICHIERS_IGNORES = re.compile(r"\.(png|jpe?g|gif|svg|webp|ico|css|js|woff2?|ttf|mp4)(\?|$)", re.I)
 RE_URL = re.compile(r"https?://[^\s\"'<>\\]+")
+# Taplink : les boutons sont dans <script>window.data = {...};</script>
+RE_DONNEES_JS = re.compile(r"window\.data\s*=\s*(\{.*?\});?\s*</script>", re.S)
 RE_CHEMIN_HELLOASSO = re.compile(r"(?<![\w.])(/associations/[a-z0-9-]+/evenements/[a-z0-9-]+)")
 
 
@@ -101,7 +103,7 @@ def extraire_liens(page_html: str, base: str = "") -> dict[str, str]:
 
     Quatre méthodes, de la plus précise à la plus large :
       1. les balises <a> classiques (les liens relatifs "/..." sont complétés avec `base`),
-      2. les données JSON embarquées (Linktree, Next.js...),
+      2. les données JSON embarquées (Linktree, Next.js, window.data de Taplink...),
       3. toute URL qui traîne dans le code (pages construites en JavaScript, ex. Taplink),
       4. pour HelloAsso : les chemins "/associations/x/evenements/y" cachés dans les données de la page.
     """
@@ -111,7 +113,8 @@ def extraire_liens(page_html: str, base: str = "") -> dict[str, str]:
     analyseur.feed(page_html)
     trouves += [(urljoin(base, h) if base else h, t) for h, t in analyseur.liens]
 
-    for bloc in re.findall(r"<script[^>]*type=\"application/(?:ld\+)?json\"[^>]*>(.*?)</script>", page_html, re.S):
+    blocs = re.findall(r"<script[^>]*type=\"application/(?:ld\+)?json\"[^>]*>(.*?)</script>", page_html, re.S)
+    for bloc in blocs + RE_DONNEES_JS.findall(page_html):
         try:
             _paires_json(json.loads(bloc), trouves)
         except json.JSONDecodeError:
@@ -171,6 +174,12 @@ RE_SOIREE = re.compile(r"\b(barges?|moulin|caves?|soir[ée]es?|galas?|party)\b",
 
 def est_soiree(*textes) -> bool:
     return bool(RE_SOIREE.search(" ".join(t for t in textes if t)))
+
+
+def mots_de_l_url(url: str) -> str:
+    """'https://…/evenements/barge-surfutt-1' -> 'evenements barge surfutt 1'.
+    Le nom de l'événement est souvent dans l'adresse : utile quand la page est illisible."""
+    return " ".join(re.split(r"[/_.-]+", urlsplit(url).path))
 
 
 # Si un de ces mots apparaît, ce n'est pas une soirée (adhésion, photos, formulaire...)
