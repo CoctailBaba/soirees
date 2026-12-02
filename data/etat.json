@@ -22,7 +22,7 @@
       "nom": "AS UTT",
       "url": "https://www.helloasso.com/associations/association-sportive-de-l-universite-de-technologie-de-troyes",
       "ajoutee_le": "2026-12-01T17:07:00Z",
-      "echecs": 7
+      "echecs": 8
     }
   ],
   "liens_vus": {
@@ -447,5 +447,5 @@
       "detecte_le": "2026-12-01T18:41:07Z"
     }
   ],
-  "telegram_offset": 148968811
+  "telegram_offset": 148968812
 }
