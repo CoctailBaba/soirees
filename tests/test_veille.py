@@ -224,6 +224,7 @@ def test_extraction_taplink_texte_du_bouton():
 
 def test_soiree_reconnue_dans_l_adresse_du_lien():
     assert L.est_soiree(L.mots_de_l_url(BARGE))
+    assert L.est_soiree(L.mots_de_l_url(AS + "/evenements/barge-ski-utt"))
     assert not L.est_soiree(L.mots_de_l_url(AS + "/evenements/sortie-montagne"))
     etat = E.charger(Path("/nonexistent"))
     ajoute, ev = coeur.ajouter_evenement(etat, BARGE, "SurfUTT", lire_page=page_illisible, soirees_seulement=True)
@@ -265,3 +266,47 @@ def test_alerte_403_explique_le_blocage():
     for _ in range(3):
         coeur.veille(etat, bot, telecharger=bloque)
     assert len(bot.envoyes) == 1 and "bloque les robots" in bot.envoyes[0]
+
+
+# ------------------------------------------------------------------ flux Google Alertes
+FLUX_GOOGLE = """<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:idx="urn:atom-extension:indexing">
+<id>tag:google.com,2005:reference:/alerts/feeds/123/456</id><title>Google Alerte - UTT soirée</title>
+<link href="https://www.google.com/alerts/feeds/123/456" rel="self"></link>
+<entry><id>a1</id>
+<title type="html">&lt;b&gt;Gala&lt;/b&gt; de l&amp;#39;&lt;b&gt;UTT&lt;/b&gt; : la billetterie est ouverte</title>
+<link href="https://www.google.com/url?rct=j&amp;sa=t&amp;url=https://www.billetweb.fr/gala-utt-2027%3Futm_source%3Dga&amp;ct=ga&amp;cd=CAI&amp;usg=AOv"></link>
+<content type="html">Le &lt;b&gt;gala&lt;/b&gt; aura lieu…</content></entry>
+<entry><id>a2</id>
+<title type="html">Une &lt;b&gt;soirée&lt;/b&gt; étudiante au Moulin ce samedi</title>
+<link href="https://www.google.com/url?rct=j&amp;sa=t&amp;url=https://www.lest-eclair.fr/id1/soiree-etudiante&amp;ct=ga&amp;usg=AOv"></link></entry>
+<entry><id>a3</id>
+<title type="html">Tournoi de volley à l&amp;#39;&lt;b&gt;UTT&lt;/b&gt;</title>
+<link href="https://www.google.com/url?rct=j&amp;sa=t&amp;url=https://www.lest-eclair.fr/id2/tournoi-volley&amp;ct=ga&amp;usg=AOv"></link></entry>
+</feed>"""
+URL_FLUX = "https://www.google.com/alerts/feeds/123/456"
+
+
+def test_deballer_lien_google():
+    assert L.deballer_google("https://www.google.com/url?rct=j&sa=t&url=https://exemple.fr/a%3Fb%3D1&ct=ga") == "https://exemple.fr/a?b=1"
+    assert L.deballer_google("https://exemple.fr/x") == "https://exemple.fr/x"
+
+
+def test_extraction_flux_google_alertes():
+    trouves = L.extraire_liens(FLUX_GOOGLE, base=URL_FLUX)
+    assert trouves == {
+        "https://www.billetweb.fr/gala-utt-2027": "Gala de l'UTT : la billetterie est ouverte",
+        "https://www.lest-eclair.fr/id1/soiree-etudiante": "Une soirée étudiante au Moulin ce samedi",
+        "https://www.lest-eclair.fr/id2/tournoi-volley": "Tournoi de volley à l'UTT",
+    }
+
+
+def test_flux_google_alertes_filtre_soirees():
+    etat = E.charger(Path("/nonexistent"))
+    _, src = coeur.ajouter_source(etat, URL_FLUX)
+    assert src["nom"] == "Google Alertes"
+    bot = FauxBot()
+    coeur.veille(etat, bot, telecharger=lambda u: FLUX_GOOGLE, lire_page=lambda u: {})
+    titres = sorted(ev["titre"] for ev in etat["evenements"])
+    assert titres == ["Gala de l'UTT : la billetterie est ouverte", "Une soirée étudiante au Moulin ce samedi"]
+    assert "Soirées déjà en vente" in bot.envoyes[0] and "volley" not in bot.envoyes[0]

@@ -44,6 +44,8 @@ def nom_depuis_url(url: str) -> str:
         return h.split(".")[0]
     if h == "helloasso.com" and len(morceaux) >= 2 and morceaux[0] == "associations":
         return morceaux[1]
+    if h == "google.com" and morceaux[:1] == ["alerts"]:
+        return "Google Alertes"
     return h
 
 

@@ -7,7 +7,7 @@ import json
 import re
 import urllib.request
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -36,6 +36,18 @@ def nettoyer(url: str) -> str:
               if not k.lower().startswith(PARAMS_PISTAGE)]
     chemin = p.path.rstrip("/") or ""
     return urlunsplit((p.scheme.lower(), p.netloc.lower(), chemin, urlencode(params), ""))
+
+
+def deballer_google(url: str) -> str:
+    """Google (Alertes, recherche) emballe les liens : https://www.google.com/url?...&url=VRAIE_ADRESSE.
+    Retourne la vraie adresse, ou l'URL telle quelle si ce n'est pas un lien emballé."""
+    p = urlsplit(html.unescape(url))
+    if re.fullmatch(r"(www\.)?google\.[a-z.]+", p.netloc.lower()) and p.path == "/url":
+        params = parse_qs(p.query)
+        vraie = (params.get("url") or params.get("q") or [""])[0]
+        if vraie.startswith("http"):
+            return vraie
+    return url
 
 
 def cle(url: str) -> str:
@@ -98,6 +110,35 @@ RE_DONNEES_JS = re.compile(r"window\.data\s*=\s*(\{.*?\});?\s*</script>", re.S)
 RE_CHEMIN_HELLOASSO = re.compile(r"(?<![\w.])(/associations/[a-z0-9-]+/evenements/[a-z0-9-]+)")
 
 
+RE_BALISE = re.compile(r"<[^>]+>")
+
+
+def _texte_brut(t: str) -> str:
+    """'Soirée &lt;b&gt;Barge&lt;/b&gt;' -> 'Soirée Barge' (les titres Google sont du HTML échappé)."""
+    t = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", t, flags=re.S)
+    return " ".join(RE_BALISE.sub("", html.unescape(RE_BALISE.sub("", html.unescape(t)))).split())
+
+
+def est_flux(page: str) -> bool:
+    debut = page.lstrip()[:500]
+    return bool(re.search(r"<(feed|rss)[\s>]", debut))
+
+
+def extraire_flux(page: str) -> dict[str, str]:
+    """Flux Atom (Google Alertes) ou RSS : {vraie_adresse_de_l_article: titre}."""
+    resultat: dict[str, str] = {}
+    for bloc in re.findall(r"<(?:entry|item)[\s>].*?</(?:entry|item)>", page, re.S):
+        titre = re.search(r"<title[^>]*>(.*?)</title>", bloc, re.S)
+        lien = (re.search(r"<link[^>]*\bhref=\"([^\"]+)\"", bloc)               # Atom
+                or re.search(r"<link>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</link>", bloc, re.S))  # RSS
+        if not lien:
+            continue
+        url = deballer_google(html.unescape(lien.group(1).strip()))
+        if url.startswith("http") and not FICHIERS_IGNORES.search(url):
+            resultat[nettoyer(url)] = _texte_brut(titre.group(1)) if titre else ""
+    return resultat
+
+
 def extraire_liens(page_html: str, base: str = "") -> dict[str, str]:
     """Retourne {url_nettoyée: texte_du_bouton} pour tous les liens trouvés.
 
@@ -106,7 +147,10 @@ def extraire_liens(page_html: str, base: str = "") -> dict[str, str]:
       2. les données JSON embarquées (Linktree, Next.js, window.data de Taplink...),
       3. toute URL qui traîne dans le code (pages construites en JavaScript, ex. Taplink),
       4. pour HelloAsso : les chemins "/associations/x/evenements/y" cachés dans les données de la page.
+    Un flux RSS/Atom (Google Alertes) est traité à part : seuls les liens des articles comptent.
     """
+    if est_flux(page_html):
+        return extraire_flux(page_html)
     trouves: list[tuple[str, str]] = []
 
     analyseur = _Ancres()
@@ -136,7 +180,7 @@ def extraire_liens(page_html: str, base: str = "") -> dict[str, str]:
     for url, texte in trouves:
         if not url.startswith("http") or FICHIERS_IGNORES.search(url):
             continue
-        u = nettoyer(url)
+        u = nettoyer(deballer_google(url))
         if texte or u not in resultat:  # on garde le texte du bouton s'il existe
             resultat[u] = texte or resultat.get(u, "")
     return resultat
