@@ -327,7 +327,13 @@ def traiter_message(etat: dict, texte: str, bot, lire_page=details_evenement, ur
 
 
 def traiter_telegram(etat: dict, bot, **kw):
-    messages, etat["telegram_offset"] = bot.messages_recus(etat.get("telegram_offset", 0))
+    # Une coupure réseau passagère vers Telegram ne doit pas empêcher la veille des pages :
+    # on garde l'ancien offset, les messages seront relus au prochain passage.
+    try:
+        messages, etat["telegram_offset"] = bot.messages_recus(etat.get("telegram_offset", 0))
+    except Exception as err:
+        print(f"⚠️ lecture des messages Telegram impossible, on réessaiera : {err}")
+        return
     for texte in messages:
         print(f"📩 message reçu : {texte[:80]}")
         try:

@@ -129,6 +129,17 @@ def test_lien_helloasso_vu_en_story():
     assert any("Ajouté à l'agenda" in m for m in bot.envoyes)
 
 
+def test_coupure_telegram_ne_bloque_pas_la_veille():
+    class BotEnPanne(FauxBot):
+        def messages_recus(self, offset):
+            raise OSError("Connection reset by peer")
+
+    etat = E.charger(Path("/nonexistent"))
+    etat["telegram_offset"] = 42
+    coeur.traiter_telegram(etat, BotEnPanne())  # ne doit pas lever d'exception
+    assert etat["telegram_offset"] == 42  # messages relus au prochain passage
+
+
 def test_ajout_d_une_asso_par_le_bot(monkeypatch):
     monkeypatch.setattr(L, "telecharger", lambda url: page_linktree(BOUTONS_BDE))
     etat = E.charger(Path("/nonexistent"))
