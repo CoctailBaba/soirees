@@ -1,12 +1,19 @@
 name: Veille des soirées
 
+# Fonctionnement : chaque passage fait la veille toutes les 10 minutes pendant environ 1 h,
+# puis se relance lui-même (workflow_dispatch avec la clé temporaire GITHUB_TOKEN :
+# aucun jeton personnel à créer ni à renouveler).
+# Le cron ci-dessous ne sert que de secours si la chaîne s'arrête.
+# Pour tout arrêter : onglet Actions → « Veille des soirées » → ⋯ → Disable workflow.
+
 on:
   schedule:
-    - cron: "*/10 * * * *"   # toutes les 10 minutes (GitHub peut avoir quelques minutes de retard)
-  workflow_dispatch:           # bouton "Run workflow" pour lancer à la main
+    - cron: "*/30 * * * *"   # secours (GitHub le lance souvent avec beaucoup de retard)
+  workflow_dispatch:           # relance automatique, ou bouton « Run workflow » à la main
 
 permissions:
   contents: write              # pour enregistrer data/etat.json et docs/index.html
+  actions: write               # pour se relancer soi-même à la fin
 
 concurrency:
   group: veille                # jamais deux passages en même temps
@@ -15,7 +22,7 @@ concurrency:
 jobs:
   veille:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -23,21 +30,34 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Lancer la veille
+      - name: Veille toutes les 10 minutes pendant environ 1 h
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           AGENDA_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
-        run: python main.py
-
-      - name: Enregistrer les changements
         run: |
           git config user.name "veille-bot"
           git config user.email "veille-bot@users.noreply.github.com"
-          git add data/etat.json docs/index.html
-          if git diff --cached --quiet; then
-            echo "Rien de nouveau."
-          else
-            git commit -m "Veille : mise à jour $(date -u +'%Y-%m-%d %H:%M')"
-            git push
-          fi
+          for tour in 1 2 3 4 5 6; do
+            debut=$(date +%s)
+            # récupère le dernier code et le dernier état (si tu as poussé quelque chose entre-temps)
+            git pull -q --rebase || echo "⚠️ mise à jour du dépôt impossible, on continue"
+            python main.py || echo "⚠️ tour $tour en échec, on continue"
+            git add data/etat.json docs/index.html
+            if git diff --cached --quiet; then
+              echo "Rien de nouveau."
+            else
+              git commit -q -m "Veille : mise à jour $(date -u +'%Y-%m-%d %H:%M')"
+              git push -q || echo "⚠️ envoi impossible, nouvel essai au prochain tour"
+            fi
+            if [ "$tour" -lt 6 ]; then
+              attente=$(( 600 - ($(date +%s) - debut) ))
+              if [ "$attente" -gt 0 ]; then sleep "$attente"; fi
+            fi
+          done
+
+      - name: Lancer le passage suivant
+        if: success() || failure()   # pas si tu annules le passage à la main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run veille.yml --repo "${{ github.repository }}" --ref main
